@@ -1,4 +1,4 @@
-import { normalizePath, Notice, Plugin, type TAbstractFile, TFolder, type WorkspaceLeaf } from 'obsidian';
+import { normalizePath, Notice, Platform, Plugin, type TAbstractFile, TFolder, type WorkspaceLeaf } from 'obsidian';
 import { setLanguage, t } from './i18n';
 import { createList, createTask, listTree, nextOrder, type QuestsData, renamePaths, type Task } from './model';
 import { DEFAULT_SETTINGS, parseSettings, type QuestsSettings } from './settings';
@@ -7,6 +7,7 @@ import { type SyncReport, SyncEngine } from './sync/engine';
 import { supportsPush } from './sync/types';
 import { describeSyncError } from './ui/account-modal';
 import { CalendarView, VIEW_TYPE_CALENDAR } from './ui/calendar-view';
+import { watchIosKeyboard } from './ui/ios-keyboard';
 import { confirmAction } from './ui/modals';
 import { ChangePasswordModal, CreatePasswordModal, UnlockModal } from './ui/password-modals';
 import { QuestsSettingTab } from './ui/settings-tab';
@@ -99,6 +100,9 @@ export default class QuestsPlugin extends Plugin {
 		});
 
 		this.addSettingTab(new QuestsSettingTab(this.app, this));
+		if (Platform.isIosApp && Platform.isPhone) {
+			this.register(watchIosKeyboard(document));
+		}
 		this.register(() => {
 			window.clearInterval(this.syncTimer);
 			window.clearTimeout(this.pushTimer);

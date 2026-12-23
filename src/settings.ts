@@ -16,6 +16,9 @@ export interface AccountStatus {
 	error: string | null;
 }
 
+/** Relative widths of the lists, tasks and detail panes, measured at the last resize. */
+export type PaneWidths = [number, number, number];
+
 export interface QuestsSettings {
 	language: Language;
 	/** Data folder relative to the vault root. Must not start with a dot, or sync tools skip it. */
@@ -23,6 +26,7 @@ export interface QuestsSettings {
 	/** 0 = Sunday, 1 = Monday */
 	weekStart: 0 | 1;
 	listsByName: boolean;
+	paneWidths: PaneWidths | null;
 	/** Sort for "All", "Today" and "Upcoming". */
 	smartSort: TaskSort;
 	accounts: CalendarAccount[];
@@ -41,6 +45,7 @@ export const DEFAULT_SETTINGS: QuestsSettings = {
 	folder: 'Quests',
 	weekStart: 1,
 	listsByName: false,
+	paneWidths: null,
 	smartSort: 'start',
 	accounts: [],
 	syncIntervalMinutes: 15,
@@ -104,6 +109,7 @@ function parseAccount(raw: unknown): CalendarAccount | null {
 export function parseSettings(raw: unknown): QuestsSettings {
 	const data = obj(raw) ?? {};
 	const d = DEFAULT_SETTINGS;
+	const widths = data.paneWidths;
 	const accounts = (Array.isArray(data.accounts) ? data.accounts : [])
 		.map(parseAccount)
 		.filter((a): a is CalendarAccount => a !== null);
@@ -122,6 +128,8 @@ export function parseSettings(raw: unknown): QuestsSettings {
 		folder: typeof data.folder === 'string' && data.folder.trim() ? data.folder.trim() : d.folder,
 		weekStart: data.weekStart === 0 ? 0 : 1,
 		listsByName: data.listsByName === true,
+		paneWidths: Array.isArray(widths) && widths.length === 3 && widths.every((n) => typeof n === 'number' && n >= 1 && n <= 100_000)
+			? [widths[0], widths[1], widths[2]] : null,
 		smartSort: TASK_SORTS.includes(data.smartSort as TaskSort) ? (data.smartSort as TaskSort) : d.smartSort,
 		accounts,
 		syncIntervalMinutes: clampInt(data.syncIntervalMinutes, 0, 1440, d.syncIntervalMinutes),

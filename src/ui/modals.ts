@@ -45,6 +45,7 @@ export function promptText(app: App, options: { title: string; value?: string; p
 		const modal = new (class extends Modal {
 			onOpen() {
 				this.setTitle(options.title);
+				this.modalEl.addClass('quests-input-modal');
 				const form = this.contentEl.createEl('form', { cls: 'quests-form' });
 				const input = form.createEl('input', {
 					type: 'text',
@@ -82,6 +83,7 @@ export class FilePicker extends FuzzySuggestModal<TFile> {
 		private readonly onPick: (file: TFile) => void,
 	) {
 		super(app);
+		this.modalEl.addClass('quests-input-modal');
 		this.setPlaceholder(placeholder);
 		this.emptyStateText = t('nothingFound');
 	}
@@ -108,6 +110,7 @@ export class ListPicker extends FuzzySuggestModal<TaskList> {
 		private readonly label: (list: TaskList) => string = (list) => list.name,
 	) {
 		super(app);
+		this.modalEl.addClass('quests-input-modal');
 		this.setPlaceholder(placeholder);
 		this.emptyStateText = t('noLists');
 	}
@@ -139,6 +142,7 @@ export class ChoicePicker extends FuzzySuggestModal<Choice> {
 		private readonly onPick: (id: string | null) => void,
 	) {
 		super(app);
+		this.modalEl.addClass('quests-input-modal');
 		this.setPlaceholder(placeholder);
 		this.emptyStateText = t('nothingFound');
 	}

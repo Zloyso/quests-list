@@ -20,6 +20,7 @@ export class QuestsSettingTab extends PluginSettingTab {
 		const settings = this.plugin.settings;
 		const save = () => this.plugin.saveSettings();
 		containerEl.empty();
+		containerEl.addClass('quests-settings');
 
 		new Setting(containerEl).setName(t('settingLanguage')).addDropdown((dropdown) =>
 			dropdown

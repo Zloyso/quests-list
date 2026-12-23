@@ -48,7 +48,8 @@ import {
 import { type DragOptions, type DropSpot, halfOf, makeDraggable, zoneOf } from './drag';
 import { ChoicePicker, confirmAction, FilePicker, ListPicker, promptText } from './modals';
 import { IconPicker } from './icon-picker';
-import { autoGrow, iconButton, makeActivatable, openNativePicker, renderCheckbox, setColor, textButton } from './widgets';
+import { addPaneDividers } from './pane-layout';
+import { autoGrow, fitTextarea, iconButton, makeActivatable, openNativePicker, renderCheckbox, setColor, suggestTime, textButton } from './widgets';
 
 export const VIEW_TYPE_TASKS = 'quests-list-tasks';
 
@@ -57,6 +58,11 @@ const SAVE_DELAY = 500;
 const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'];
 
 type Pane = 'lists' | 'tasks' | 'detail';
+
+interface DateInputs {
+	date: HTMLInputElement;
+	time: HTMLInputElement;
+}
 
 /** Open tasks of one list; `list` is null in "Today", "Upcoming" and "All". */
 interface TaskGroup {
@@ -109,6 +115,7 @@ export class TasksView extends ItemView {
 	private narrow = false;
 	private showDone = false;
 	private resizeObserver: ResizeObserver | null = null;
+	private updateDividers?: () => void;
 	private rootEl: HTMLElement | null = null;
 	private panesEl: HTMLElement | null = null;
 	private listsPaneEl: HTMLElement | null = null;
@@ -247,12 +254,15 @@ export class TasksView extends ItemView {
 			this.narrow = narrow;
 			// Re-render outside the observer callback to avoid "ResizeObserver loop" warnings.
 			window.setTimeout(() => this.render(), 0);
+		} else {
+			this.updateDividers?.();
 		}
 	}
 
 	private render(): void {
 		this.contentEl.empty();
 		this.rootEl = null;
+		this.updateDividers = undefined;
 		const store = this.plugin.store;
 		if (!store.loaded) {
 			this.contentEl.createDiv({ cls: 'quests-empty', text: t('loading') });
@@ -333,7 +343,8 @@ export class TasksView extends ItemView {
 			// Only the detail pane is on screen; re-rendering it would close the keyboard.
 			return;
 		}
-		if (!canKeep) {
+		const keepQuickAdd = this.pane === 'tasks' && this.tasksPaneEl?.querySelector('.quests-quick-add input:focus');
+		if (!canKeep && ((this.narrow && !keepQuickAdd) || !panes.hasChildNodes())) {
 			panes.empty();
 			if (this.narrow) {
 				const pane = panes.createDiv({ cls: `quests-pane quests-scroll quests-pane-${this.pane}` });
@@ -344,6 +355,15 @@ export class TasksView extends ItemView {
 				this.listsPaneEl = panes.createDiv({ cls: 'quests-pane quests-scroll quests-pane-lists' });
 				this.tasksPaneEl = panes.createDiv({ cls: 'quests-pane quests-scroll quests-pane-tasks' });
 				this.detailPaneEl = panes.createDiv({ cls: 'quests-pane quests-scroll quests-pane-detail' });
+				this.updateDividers = addPaneDividers(
+					panes,
+					[this.listsPaneEl, this.tasksPaneEl, this.detailPaneEl],
+					this.plugin.settings.paneWidths,
+					(widths) => {
+						this.plugin.settings.paneWidths = widths;
+						void this.plugin.saveSettings();
+					},
+				);
 			}
 		}
 		if (this.listsPaneEl) {
@@ -353,6 +373,7 @@ export class TasksView extends ItemView {
 			this.renderTasksPane(this.tasksPaneEl);
 		}
 		if (this.detailPaneEl && !canKeep) {
+			this.detailPaneEl.scrollTop = 0;
 			this.renderDetailPane(this.detailPaneEl);
 		}
 	}
@@ -884,11 +905,19 @@ export class TasksView extends ItemView {
 
 	private renderTasksPane(pane: HTMLElement): void {
 		const scroll = pane.scrollTop;
-		pane.empty();
 		const current = this.currentList();
 		if (current && this.isLocked(current.id)) {
+			pane.empty();
 			this.renderLockedPane(pane, current);
 			return;
+		}
+		// Keep the keyboard and any unfinished text through saves and calendar refreshes.
+		const form = !this.query && pane.querySelector('.quests-quick-add:focus-within');
+		if (form) {
+			pane.querySelector('.quests-list-header')?.remove();
+			pane.querySelector('.quests-task-list')?.remove();
+		} else {
+			pane.empty();
 		}
 		const { groups, open, done } = this.visibleTasks();
 		const header = pane.createDiv({ cls: 'quests-list-header' });
@@ -902,7 +931,9 @@ export class TasksView extends ItemView {
 		header.createDiv({ cls: 'quests-list-count', text: String(open.length) });
 		iconButton(header, 'arrow-up-down', t('sortTasks'), (event) => this.openTaskSortMenu(event));
 
-		if (!this.query) {
+		if (form) {
+			form.before(header);
+		} else if (!this.query) {
 			this.renderQuickAdd(pane);
 		}
 
@@ -974,7 +1005,7 @@ export class TasksView extends ItemView {
 			input.value = '';
 			void this.quickAdd(title).then(() => {
 				// The pane was re-rendered; put the cursor back for the next task.
-				this.tasksPaneEl?.querySelector<HTMLInputElement>('.quests-quick-add input')?.focus();
+				this.tasksPaneEl?.querySelector<HTMLInputElement>('.quests-quick-add input')?.focus({ preventScroll: true });
 			});
 		});
 	}
@@ -1309,6 +1340,14 @@ export class TasksView extends ItemView {
 		this.detailComponent = new Component();
 		this.detailComponent.load();
 		this.renderTaskDetails(pane, task);
+		let width = pane.clientWidth;
+		const observer = new ResizeObserver(() => {
+			if (width === pane.clientWidth) return;
+			width = pane.clientWidth;
+			pane.querySelectorAll<HTMLTextAreaElement>('.quests-title-input, .quests-notes-input').forEach(fitTextarea);
+		});
+		observer.observe(pane);
+		this.detailComponent.register(() => observer.disconnect());
 	}
 
 	/** Saves one change to a task. Delayed saves for the same field are merged. */
@@ -1331,10 +1370,18 @@ export class TasksView extends ItemView {
 			key,
 			window.setTimeout(() => {
 				this.saveTimers.delete(key);
+				this.pendingRuns.delete(key);
 				run();
 			}, SAVE_DELAY),
 		);
 		this.pendingRuns.set(key, run);
+	}
+
+	/** Let focus reach the next field before a fast save can replace the detail pane. */
+	private flushAfterBlur(): void {
+		if (this.saveTimers.size) {
+			window.setTimeout(() => this.flushSaves(), 0);
+		}
 	}
 
 	/** Saves typed text right away (before switching tasks or closing). */
@@ -1377,10 +1424,10 @@ export class TasksView extends ItemView {
 			const value = title.value.replace(/\s*\n\s*/g, ' ');
 			this.saveTask(task.id, (target) => (target.title = value.trim()), 'title');
 		});
-		title.addEventListener('blur', () => this.flushSaves());
+		title.addEventListener('blur', () => this.flushAfterBlur());
 		if (this.focusTitle) {
 			this.focusTitle = false;
-			window.setTimeout(() => title.focus(), 0);
+			window.setTimeout(() => title.focus({ preventScroll: true }), 0);
 		}
 		const actions = header.createDiv({ cls: 'quests-detail-actions' });
 		iconButton(actions, 'more-horizontal', t('more'), (event) => this.openTaskMenu(event, task));
@@ -1397,8 +1444,8 @@ export class TasksView extends ItemView {
 		select.addEventListener('change', () => void this.moveTaskToList(task.id, select.value));
 
 		// Dates
-		this.renderDateField(fields, task, 'start');
-		this.renderDateField(fields, task, 'end');
+		const start = this.renderDateField(fields, task, 'start');
+		this.renderDateField(fields, task, 'end', start);
 
 		// Notes
 		this.renderNotes(pane, task);
@@ -1424,13 +1471,17 @@ export class TasksView extends ItemView {
 		return field.createDiv({ cls: 'quests-field-value' });
 	}
 
-	private renderDateField(parent: HTMLElement, task: Task, which: 'start' | 'end'): void {
+	private renderDateField(parent: HTMLElement, task: Task, which: 'start' | 'end', start?: DateInputs): DateInputs {
 		const value = which === 'start' ? task.start : task.end;
 		const field = this.renderField(parent, which === 'start' ? 'calendar' : 'calendar-check', which === 'start' ? t('startDate') : t('endDate'));
 		field.addClass('quests-date-row');
 		const dateInput = field.createEl('input', { type: 'date', value: value ? datePart(value) : '' });
 		const timeInput = field.createEl('input', { type: 'time', value: value ? (timePart(value) ?? '') : '' });
-		timeInput.toggleClass('is-hidden', !value);
+		// Read the current inputs even if the debounced start change hasn't been written yet.
+		const timedStart = () => start?.date.value && start.time.value ? withTime(start.date.value, start.time.value) : null;
+		const updateVisibility = () => timeInput.toggleClass('is-hidden', !dateInput.value && !timedStart());
+		start?.date.addEventListener('change', updateVisibility);
+		start?.time.addEventListener('change', updateVisibility);
 		// A click anywhere on the row (label included) opens the date picker; on the time input, the time picker.
 		const openPicker = (event: MouseEvent) => {
 			const target = event.target as HTMLElement;
@@ -1445,24 +1496,25 @@ export class TasksView extends ItemView {
 		if (which === 'end' && isOverdue(task)) {
 			dateInput.addClass('is-overdue');
 		}
-		if (which === 'start' && value && !timePart(value)) {
-			field.createSpan({ cls: 'quests-muted quests-small quests-date-hint', text: t('allDayHint') });
-		}
-		if (value) {
-			iconButton(field, 'x', which === 'start' ? t('clearStartDate') : t('clearEndDate'), () =>
-				this.saveTask(task.id, (target) => {
-					target[which] = null;
-				}),
-			);
-		} else {
-			// Keeps both date rows the same width on phones, where the clear button would otherwise shift one.
-			field.createSpan({ cls: 'quests-date-spacer' });
-		}
+		const hint = which === 'start' ? field.createSpan({ cls: 'quests-muted quests-small quests-date-hint', text: t('allDayHint') }) : null;
+		const clear = iconButton(field, 'x', which === 'start' ? t('clearStartDate') : t('clearEndDate'), () => {
+			dateInput.value = '';
+			dateInput.dispatchEvent(new Event('change'));
+			this.flushSaves();
+		});
+		const spacer = field.createSpan({ cls: 'quests-date-spacer' });
+		const updateRow = () => {
+			updateVisibility();
+			hint?.toggleClass('is-hidden', !dateInput.value || !!timeInput.value);
+			clear.toggleClass('is-hidden', !dateInput.value);
+			spacer.toggleClass('is-hidden', !!dateInput.value);
+		};
+		updateRow();
 
 		const commit = () => {
 			const date = dateInput.value;
 			const time = timeInput.value || null;
-			timeInput.toggleClass('is-hidden', !date);
+			updateRow();
 			const year = Number(date.slice(0, 4));
 			if (date && (year < 1900 || year > 2200)) {
 				// Still typing the year.
@@ -1496,10 +1548,15 @@ export class TasksView extends ItemView {
 				which,
 			);
 		};
-		dateInput.addEventListener('change', commit);
+		suggestTime(dateInput, timeInput, timedStart);
+		dateInput.addEventListener('change', () => {
+			if (!dateInput.value) timeInput.value = '';
+			commit();
+		});
 		timeInput.addEventListener('change', commit);
-		dateInput.addEventListener('blur', () => this.flushSaves());
-		timeInput.addEventListener('blur', () => this.flushSaves());
+		dateInput.addEventListener('blur', () => this.flushAfterBlur());
+		timeInput.addEventListener('blur', () => this.flushAfterBlur());
+		return { date: dateInput, time: timeInput };
 	}
 
 	/**
@@ -1577,7 +1634,7 @@ export class TasksView extends ItemView {
 				this.saveTask(task.id, (target) => (target.notes = value), 'notes');
 			});
 			textarea.addEventListener('blur', () => {
-				this.flushSaves();
+				this.flushAfterBlur();
 				this.editingNotes = false;
 				showPreview();
 			});
@@ -1587,7 +1644,11 @@ export class TasksView extends ItemView {
 					textarea.blur();
 				}
 			});
-			window.setTimeout(() => textarea.focus(), 0);
+			if (Platform.isIosApp) {
+				textarea.focus({ preventScroll: true });
+			} else {
+				window.setTimeout(() => textarea.focus(), 0);
+			}
 		};
 
 		if (this.editingNotes) {

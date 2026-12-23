@@ -1,9 +1,10 @@
-import { menus, notices, openModals } from './obsidian-stub';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { menus, notices, openModals, Platform } from './obsidian-stub';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, todayStr } from '../src/dates';
 import QuestsPlugin from '../src/main';
 import { CalendarView, VIEW_TYPE_CALENDAR } from '../src/ui/calendar-view';
 import { FolderSuggest } from '../src/ui/folder-suggest';
+import { watchIosKeyboard } from '../src/ui/ios-keyboard';
 import { QuestsSettingTab } from '../src/ui/settings-tab';
 import { TasksView, VIEW_TYPE_TASKS } from '../src/ui/tasks-view';
 import { createApp, type FakeApp, type FakeLeaf, tick } from './fake-app';
@@ -79,6 +80,96 @@ afterEach(async () => {
 });
 
 describe('tasks view', () => {
+	it('resizes adjacent panes with the pointer and keyboard, limits widths and resets them', async () => {
+		const { plugin, view } = await start();
+		const panes = $$(view.contentEl, '.quests-pane');
+		const [left, right] = $$(view.contentEl, '.quests-divider');
+		const grid = $(view.contentEl, '.quests-panes');
+		const columns = () => grid.style.getPropertyValue('--quests-columns');
+		const initial = columns();
+		panes.forEach((pane, i) => {
+			pane.getBoundingClientRect = () => ({ width: (plugin.settings.paneWidths ?? [270, 360, 570])[i] }) as DOMRect;
+		});
+		left!.setPointerCapture = right!.setPointerCapture = () => {};
+		pointer('pointerdown', 270, 40, left!);
+		pointer('pointermove', 300, 40, left!);
+		expect(columns()).toContain('300fr');
+		expect(plugin.settings.paneWidths).toBeNull();
+		pointer('pointerup', 300, 40, left!);
+		expect(await plugin.loadData()).toMatchObject({ paneWidths: [300, 330, 570] });
+		right!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+		expect(plugin.settings.paneWidths).toEqual([300, 320, 580]);
+		pointer('pointerdown', 620, 0, right!, 'touch');
+		pointer('pointermove', 1100, 0, right!, 'touch');
+		expect(columns()).toContain('280fr');
+		pointer('pointercancel', 1100, 0, right!, 'touch');
+		expect(columns()).toContain('580fr');
+		view.refresh();
+		expect(columns()).toContain('320fr');
+		right!.dispatchEvent(new MouseEvent('dblclick'));
+		expect(columns()).toBe(initial);
+		expect(plugin.settings.paneWidths).toBeNull();
+	});
+
+	it('keeps quick add focused through refreshes with no dividers on a phone', async () => {
+		Platform.isPhone = true;
+		try {
+			const { view } = await start();
+			expect($$(view.contentEl, '.quests-pane')).toHaveLength(1);
+			expect($$(view.contentEl, '.quests-divider')).toHaveLength(0);
+			const input = $<HTMLInputElement>(view.contentEl, '.quests-quick-add input');
+			input.focus();
+			input.value = 'Draft';
+			view.refresh();
+			expect(document.activeElement).toBe(input);
+			expect(input.value).toBe('Draft');
+		} finally {
+			Platform.isPhone = false;
+		}
+	});
+
+	it('fits iPhone inputs to the visible area only once, then restores the full view', async () => {
+		const { view } = await start();
+		const root = view.contentEl;
+		const viewport = Object.assign(new EventTarget(), { height: 480, offsetTop: 0 });
+		vi.stubGlobal('visualViewport', viewport);
+		const stop = watchIosKeyboard(document);
+		const frame = () => new Promise(requestAnimationFrame);
+		const visible = () => root.style.getPropertyValue('--quests-visible-height');
+		let bottom = 750;
+		root.getBoundingClientRect = () => ({ top: 60, bottom }) as DOMRect;
+		try {
+			const search = $<HTMLInputElement>(root, '.quests-search input');
+			search.focus();
+			await frame();
+			expect(visible()).toBe('420px');
+			root.setCssProps({ '--keyboard-height': '288px' });
+			bottom = 480;
+			viewport.dispatchEvent(new Event('resize'));
+			await frame();
+			expect(visible()).toBe('420px');
+			bottom = 750;
+			viewport.height = window.innerHeight;
+			viewport.dispatchEvent(new Event('resize'));
+			await frame();
+			expect(visible()).toBe(`${window.innerHeight - 288 - 60}px`);
+			root.setCssProps({ '--keyboard-height': '0px' });
+			viewport.offsetTop = 90;
+			viewport.height = 390;
+			viewport.dispatchEvent(new Event('scroll'));
+			await frame();
+			expect(visible()).toBe('390px');
+			expect(root.style.getPropertyValue('--quests-visible-top')).toBe('30px');
+			search.blur();
+			await frame();
+			expect(visible()).toBe('');
+			expect(root.hasClass('quests-ios-input')).toBe(false);
+		} finally {
+			stop();
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it('adds tasks, creating the inbox list on first use', async () => {
 		const { app, plugin, view } = await start();
 		expect($$(view.contentEl, '.quests-pane').length).toBe(3);
@@ -370,6 +461,54 @@ describe('list icons, date pickers and calendar filters', () => {
 		} finally {
 			HTMLInputElement.prototype.showPicker = original;
 		}
+	});
+
+	it('suggests whole hours without turning a date-only task into a meeting on Tab', async () => {
+		const { plugin, view } = await start();
+		await quickAdd(view, 'Meeting');
+		$(view.contentEl, '.quests-task').click();
+		const time = $<HTMLInputElement>(view.contentEl, '.quests-date-row input[type="time"]');
+		time.focus();
+		expect(time.value).toMatch(/^\d\d:00$/);
+		time.blur();
+		await settle();
+		expect(time.value).toBe('');
+		expect(plugin.store.data.tasks[0]!.start).toBe(todayStr());
+		time.dispatchEvent(new MouseEvent('mousedown'));
+		time.focus();
+		expect(time.value).toBe('');
+		time.dispatchEvent(new MouseEvent('mouseup'));
+		time.click();
+		const suggested = time.value;
+		expect(suggested).toMatch(/^\d\d:00$/);
+		time.blur();
+		await settle();
+		expect(plugin.store.data.tasks[0]).toMatchObject({ start: `${todayStr()}T${suggested}`, end: null });
+	});
+
+	it('offers an end time from the unsaved start, rolls over midnight and keeps manual changes', async () => {
+		const { plugin, view } = await start();
+		await quickAdd(view, 'Late meeting');
+		$(view.contentEl, '.quests-task').click();
+		const times = () => $$(view.contentEl, '.quests-date-row input[type="time"]') as HTMLInputElement[];
+		const [startTime, end] = times();
+		startTime!.value = '23:35';
+		startTime!.dispatchEvent(new Event('change'));
+		expect(end!.hasClass('is-hidden')).toBe(false);
+		pointer('pointerup', 50, 50, end!, 'touch');
+		expect(end!.value).toBe('00:35');
+		end!.dispatchEvent(new Event('blur'));
+		await settle();
+		const tomorrow = addDays(todayStr(), 1);
+		expect(plugin.store.data.tasks[0]).toMatchObject({ start: `${todayStr()}T23:35`, end: `${tomorrow}T00:35` });
+		const edited = times()[1]!;
+		edited.value = '01:10';
+		edited.dispatchEvent(new Event('change'));
+		edited.click();
+		expect(edited.value).toBe('01:10');
+		edited.dispatchEvent(new Event('blur'));
+		await settle();
+		expect(plugin.store.data.tasks[0]!.end).toBe(`${tomorrow}T01:10`);
 	});
 
 	it('uses a round checkbox element, not a button', async () => {

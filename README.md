@@ -6,7 +6,7 @@ To-do lists for Obsidian with nested and password-protected lists, start and due
 
 ## Возможности
 
-- **Три колонки**: списки слева, задачи выбранного списка в центре, карточка задачи справа. На телефоне колонки открываются по одной, с кнопкой «Назад».
+- **Три колонки** показывают списки слева, задачи выбранного списка в центре и карточку задачи справа. Перетащите границу между колонками или выберите её клавишей Tab и нажимайте ← или →. Плагин запомнит пропорции. Двойной щелчок по границе или Enter вернёт исходную ширину всех колонок. На телефоне колонки открываются по одной, с кнопкой «Назад».
 - **Умные списки**: «Сегодня» (начатые и просроченные), «Ближайшие 7 дней», «Все задачи». Там же — переход в календарь.
 - **Цвет и иконка у списка**: иконки из того же набора, что в самом Obsidian (меню списка → «Иконка…»).
 - **Вложенные списки**: меню списка → «Новый подсписок». Открытый список показывает свои задачи и задачи вложенных списков, сгруппированные по подзаголовкам. Список можно перетащить внутрь другого (на середину строки), рядом с другим (на верхний или нижний край) или на заголовок «Списки», чтобы вынести на верхний уровень. То же — через меню «Переместить в…».
@@ -24,6 +24,7 @@ To-do lists for Obsidian with nested and password-protected lists, start and due
 1. Откройте Quests List значком ✓ на боковой панели или командой «Открыть списки задач». Календарь — значком календаря или командой «Открыть календарь задач».
 2. Впишите задачу в строку «Добавить задачу» и нажмите Enter. Первая задача создаст список «Входящие».
 3. Нажмите на задачу, чтобы открыть карточку: название, список, даты, описание, ссылки и вложения сохраняются сразу.
+4. Нажмите на пустое поле времени начала, чтобы установить текущий час с минутами 00. Время можно изменить. Если время начала задано, нажмите на пустое поле времени окончания. Плагин прибавит час к началу и при необходимости перенесёт окончание на следующий день. Для задачи на весь день оставьте время пустым.
 
 Правая кнопка мыши на задаче или списке открывает меню: переименовать, цвет, переместить, дублировать, удалить. На телефоне то же меню — под кнопкой «…» у списка и в карточке задачи.
 
@@ -140,6 +141,10 @@ npm run build   # проверка типов и сборка
 ## English
 
 Quests List is a simple to-do plugin for Obsidian on desktop and mobile. Three panes show lists, the tasks of the selected list and the task card. Tasks have an optional start date and due date (with or without time; new tasks have none), a Markdown description with working `[[links]]`, linked notes and attachments. Lists can be nested and have their own color and icon. Lists and tasks can be reordered by drag and drop (mouse or touch) or sorted. A separate calendar page shows tasks and events from connected calendars, with per-list filters; drag a task to another day to reschedule it.
+
+Drag either divider or focus it with Tab and use the arrow keys to resize adjacent panes. The plugin remembers their proportions. Double-click either divider or press Enter to reset all three widths.
+
+Click an empty start time to select the current hour with minutes set to 00. Click an empty due time to set it one hour after the start, including across midnight. You can edit either time or leave both empty for an all-day task.
 
 **Private lists**: protect lists with a password. Their tasks and nested lists are stored encrypted (AES-256-GCM, key derived with PBKDF2-SHA256, 600,000 iterations), close automatically after inactivity and are never sent to outside calendars. A forgotten password cannot be recovered.
 

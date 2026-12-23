@@ -91,7 +91,7 @@ export class AccountModal extends Modal {
 	}
 
 	onOpen(): void {
-		this.modalEl.addClass('quests-account-modal');
+		this.modalEl.addClass('quests-account-modal', 'quests-input-modal');
 		this.render();
 	}
 

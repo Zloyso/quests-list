@@ -40,6 +40,17 @@ export function withTime(date: string, time: string | null): string {
 	return time ? `${date}T${time}` : date;
 }
 
+/** Initial selection for an empty time picker. Preserve a separately chosen due day. */
+export function suggestedDateTime(date: string, start: string | null, now = new Date()): string {
+	if (!start || !timePart(start)) {
+		return withTime(date, `${pad(now.getHours())}:00`);
+	}
+	const end = parseLocal(start);
+	end.setHours(end.getHours() + 1);
+	const next = toDateTimeStr(end);
+	return date && date !== datePart(start) ? withTime(date, timePart(next)) : next;
+}
+
 /** Parses a task date as local time. A date without time means midnight. */
 export function parseLocal(value: string): Date {
 	const y = Number(value.slice(0, 4));

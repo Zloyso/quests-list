@@ -43,7 +43,7 @@ export class IconPicker extends Modal {
 
 	onOpen(): void {
 		this.setTitle(t('iconPickerTitle'));
-		this.modalEl.addClass('quests-icon-picker');
+		this.modalEl.addClass('quests-icon-picker', 'quests-input-modal');
 		const search = this.contentEl.createEl('input', {
 			type: 'search',
 			cls: 'quests-icon-search',

@@ -1,4 +1,5 @@
 import { setIcon, setTooltip } from 'obsidian';
+import { datePart, suggestedDateTime, timePart } from '../dates';
 import { t } from '../i18n';
 import type { ListColor } from '../model';
 
@@ -82,6 +83,49 @@ export function openNativePicker(input: HTMLInputElement): void {
 	input.focus();
 }
 
+/** Seed an empty picker before it opens. Tab alone leaves the task all-day. */
+export function suggestTime(date: HTMLInputElement, time: HTMLInputElement, getStart: () => string | null): void {
+	let suggestedDay: string | null = null;
+	const suggest = () => {
+		if (time.value) return;
+		const start = getStart();
+		if (!date.value && !start) return;
+		const suggestion = suggestedDateTime(date.value, start);
+		suggestedDay = datePart(suggestion);
+		time.value = timePart(suggestion) ?? '';
+	};
+	const activate = () => {
+		suggest();
+		// Accepting a prefilled value in a native picker may not fire a change event.
+		if (suggestedDay) time.dispatchEvent(new Event('change'));
+	};
+
+	// In Chromium changing the segment under the mouse during focus swallows the click.
+	let mouseDown = false;
+	time.addEventListener('mousedown', () => { mouseDown = true; });
+	time.addEventListener('mouseup', () => { mouseDown = false; });
+	time.addEventListener('focus', () => {
+		if (!mouseDown) suggest();
+	});
+	time.addEventListener('pointerup', (event) => {
+		// A completed tap precedes the synthetic mouse events and the native iOS picker.
+		if (event.pointerType === 'touch') activate();
+	});
+	time.addEventListener('click', activate);
+	time.addEventListener('keydown', (event) => {
+		if (event.key === 'Enter' || event.key === ' ' || (event.altKey && event.key === 'ArrowDown')) activate();
+	});
+	time.addEventListener('change', () => {
+		if (suggestedDay && time.value) date.value = suggestedDay;
+		suggestedDay = null;
+	});
+	time.addEventListener('blur', () => {
+		mouseDown = false;
+		if (suggestedDay) time.value = '';
+		suggestedDay = null;
+	});
+}
+
 /** Theme color for a list or calendar; neutral accent when none is set. */
 export function colorValue(color: ListColor | null): string {
 	return color ? `var(--color-${color})` : 'var(--text-faint)';
@@ -103,12 +147,14 @@ export function makeActivatable(el: HTMLElement, activate: () => void): void {
 	});
 }
 
-/** Grows a textarea with its content. */
+/** Re-measure wrapped lines after text or column width changes. */
+export function fitTextarea(textarea: HTMLTextAreaElement): void {
+	textarea.setCssProps({ height: 'auto' });
+	textarea.setCssProps({ height: `${textarea.scrollHeight + textarea.offsetHeight - textarea.clientHeight}px` });
+}
+
 export function autoGrow(textarea: HTMLTextAreaElement): void {
-	const fit = () => {
-		textarea.setCssProps({ height: 'auto' });
-		textarea.setCssProps({ height: `${textarea.scrollHeight}px` });
-	};
+	const fit = () => fitTextarea(textarea);
 	textarea.addEventListener('input', fit);
 	window.setTimeout(fit, 0);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, daysBetween, isValidDateValue, parseLocal, shiftDays, zonedTimeToMs } from '../src/dates';
+import { addDays, daysBetween, isValidDateValue, parseLocal, shiftDays, suggestedDateTime, zonedTimeToMs } from '../src/dates';
 import {
 	createList,
 	createTask,
@@ -27,6 +27,15 @@ import { buildIcs, foldLine, parseIcs, taskDatesFromTime, taskEventTime, taskToP
 import { createApp, tick } from './fake-app';
 
 describe('dates', () => {
+	it('suggests the current hour or an hour after the meeting starts', () => {
+		const now = new Date(2026, 9, 20, 7, 48);
+		expect(suggestedDateTime('2026-10-22', null, now)).toBe('2026-10-22T07:00');
+		expect(suggestedDateTime('2026-10-22', '2026-10-20', now)).toBe('2026-10-22T07:00');
+		expect(suggestedDateTime('', '2026-10-20T08:45')).toBe('2026-10-20T09:45');
+		expect(suggestedDateTime('2026-12-31', '2026-12-31T23:15')).toBe('2027-01-01T00:15');
+		expect(suggestedDateTime('2027-01-03', '2026-12-31T23:15')).toBe('2027-01-03T00:15');
+	});
+
 	it('validates date values', () => {
 		expect(isValidDateValue('2026-10-20')).toBe(true);
 		expect(isValidDateValue('2026-10-20T09:30')).toBe(true);
@@ -162,6 +171,14 @@ describe('model', () => {
 });
 
 describe('settings', () => {
+	it('restores only a full set of valid pane widths', () => {
+		const paneWidths = [250, 301.5, 550.5];
+		expect(parseSettings({ paneWidths }).paneWidths).toEqual(paneWidths);
+		for (const bad of [undefined, [300, 400], [0, 500, 300], [200, Infinity, 400], ['auto', 300, 450]]) {
+			expect(parseSettings({ paneWidths: bad }).paneWidths).toBeNull();
+		}
+	});
+
 	it('ignores invalid values and unknown accounts', () => {
 		const s = parseSettings({
 			weekStart: 3,

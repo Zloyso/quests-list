@@ -42,6 +42,7 @@ abstract class PasswordModal extends Modal {
 
 	onOpen(): void {
 		this.setTitle(this.heading());
+		this.modalEl.addClass('quests-input-modal');
 		this.form = this.contentEl.createEl('form', { cls: 'quests-form' });
 		this.buildFields();
 		this.error = this.form.createDiv({ cls: 'quests-error' });
